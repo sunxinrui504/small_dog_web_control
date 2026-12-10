@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b7a38" />
+  <title>Robot Dog Controller — STM32 · JDY-23 BLE</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐕</text></svg>" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-icon">🐕</span>
+      <div>
+        <h1>Robot Dog Controller</h1>
+        <p class="subtitle">STM32F103C8T6 · JDY-23 Bluetooth LE · Offline Voice</p>
+      </div>
+    </div>
+    <div id="status-pill" class="status-pill disconnected">Disconnected</div>
+  </header>
+
+  <div id="compat-banner" class="compat-banner hidden"></div>
+
+  <main>
+    <!-- Connection -->
+    <section class="card" id="connection-card">
+      <div class="section-label">CONNECTION</div>
+      <div class="conn-buttons">
+        <button id="btn-scan" class="btn btn-primary btn-big">📡 Scan &amp; Connect</button>
+        <button id="btn-reconnect" class="btn btn-outline hidden">↻ Reconnect</button>
+        <button id="btn-disconnect" class="btn btn-danger hidden">Disconnect</button>
+      </div>
+      <p id="conn-detail" class="conn-detail">Not connected. Power on the dog, then tap Scan &amp; Connect.</p>
+      <div id="device-id" class="device-id hidden">
+        <div class="device-id-row">
+          <span class="device-id-label">THIS LINK</span>
+          <span id="device-id-text" class="device-id-text"></span>
+        </div>
+        <button id="btn-identify" class="btn btn-outline btn-mini">🐾 Identify (wave)</button>
+      </div>
+    </section>
+
+    <!-- Voice -->
+    <section class="card" id="voice-card">
+      <div class="section-label">OFFLINE VOICE CONTROL <span class="badge-local">100% on-device</span></div>
+      <div class="voice-row">
+        <button id="btn-mic" class="mic-btn" aria-label="Toggle voice control">🎤</button>
+        <div class="voice-info">
+          <div id="voice-state" class="voice-state">Tap the mic to start offline voice control.</div>
+          <div id="voice-partial" class="voice-partial"></div>
+          <div class="voice-chips">
+            <span id="voice-heard" class="chip hidden"></span>
+            <span id="voice-sent" class="chip chip-hex hidden"></span>
+          </div>
+        </div>
+      </div>
+      <div id="voice-window" class="window-bar hidden"><div id="voice-window-fill"></div></div>
+      <p class="hint">Wake word: <b id="wake-word-hint">puppy puppy</b> → then say <i>forward, backward, turn left, turn right, stand, shake, dance, handshake, sit, sleep, pee</i></p>
+    </section>
+
+    <!-- Movement -->
+    <section class="card">
+      <div class="section-label">MOVEMENT <span class="hint-inline">tap or hold</span></div>
+      <div class="dpad" id="dpad">
+        <div></div>
+        <button class="dpad-btn" data-command="forward">▲<span>Forward</span></button>
+        <div></div>
+        <button class="dpad-btn" data-command="turnLeft">◀<span>Left</span></button>
+        <button class="dpad-btn dpad-center" data-command="stand">🐕<span>Stand</span></button>
+        <button class="dpad-btn" data-command="turnRight">▶<span>Right</span></button>
+        <div></div>
+        <button class="dpad-btn" data-command="backward">▼<span>Backward</span></button>
+        <div></div>
+      </div>
+      <button id="btn-stop" class="btn btn-stop" data-command="stop">■ STOP / BRAKE</button>
+    </section>
+
+    <!-- Actions -->
+    <section class="card">
+      <div class="section-label">ACTIONS</div>
+      <div class="actions-grid" id="actions-grid"></div>
+    </section>
+
+    <!-- Log -->
+    <section class="card log-card">
+      <button id="log-toggle" class="log-toggle" aria-expanded="false">
+        <span class="section-label" style="padding:0">TX / RX LOG</span>
+        <span id="log-count" class="log-count">0</span>
+        <span id="log-chevron" class="chevron">▸</span>
+      </button>
+      <div id="log-body" class="log-body hidden">
+        <div class="log-toolbar">
+          <label class="autoscroll-label"><input type="checkbox" id="log-autoscroll" checked /> Auto-scroll</label>
+          <button id="log-clear" class="btn btn-mini">Clear</button>
+        </div>
+        <div id="log-list" class="log-list"></div>
+      </div>
+    </section>
+
+    <div class="footer-row">
+      <button id="btn-settings" class="btn btn-outline">⚙ Settings &amp; HEX Table</button>
+    </div>
+    <p class="footer-note">Android: Chrome / Edge · iOS: open this page in <b>Bluefy</b> or <b>WebBLE</b> · HTTPS required</p>
+  </main>
+
+  <!-- Settings modal -->
+  <dialog id="settings-dialog">
+    <form method="dialog" id="settings-form">
+      <div class="dialog-head">
+        <h2>Settings</h2>
+        <button type="button" id="settings-close" class="btn-close" aria-label="Close">✕</button>
+      </div>
+
+      <h3>BLE UUIDs (JDY-23)</h3>
+      <div class="field-grid">
+        <label>Service UUID
+          <input type="text" id="set-service" placeholder="ffe0" spellcheck="false" />
+        </label>
+        <label>Characteristic UUID
+          <input type="text" id="set-char" placeholder="ffe1" spellcheck="false" />
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="set-filter" /> Only show devices advertising the service UUID</label>
+      <label class="check"><input type="checkbox" id="set-autoreconnect" /> Auto-reconnect on connection loss</label>
+
+      <h3>Movement buttons</h3>
+      <label class="check"><input type="checkbox" id="set-hold" /> Repeat command while button is held</label>
+      <label>Repeat interval (ms)
+        <input type="number" id="set-hold-ms" min="200" max="3000" step="50" />
+      </label>
+
+      <h3>Offline voice</h3>
+      <label>Wake word
+        <input type="text" id="set-wake" placeholder="puppy puppy" spellcheck="false" />
+      </label>
+      <label class="check"><input type="checkbox" id="set-skipwake" /> Skip wake word (listen for commands immediately)</label>
+      <label>Command window (seconds)
+        <input type="number" id="set-window" min="3" max="120" />
+      </label>
+
+      <h3>HEX command table</h3>
+      <p class="hint">Verified values come from the original APK. Edit any row to override it (saved on this device). Leave blank to use the built-in default. <b>Dance</b> and <b>Pee</b> are not in the vendor table — fill them in once you have the real codes.</p>
+      <div id="hex-table" class="hex-table"></div>
+
+      <div class="dialog-actions">
+        <button type="button" id="settings-reset" class="btn btn-outline">Reset defaults</button>
+        <button type="button" id="settings-save" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

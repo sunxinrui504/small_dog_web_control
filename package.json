@@ -1,0 +1,20 @@
+{
+  "name": "robot-dog-controller",
+  "version": "1.0.0",
+  "description": "Offline-capable Web Bluetooth controller for the STM32F103C8T6 + JDY-23 robot dog",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:ble": "node scripts/test-ble-queue.mjs",
+    "download-model": "node scripts/download-model.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "vosk-browser": "^0.0.8"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2"
+  }
+}

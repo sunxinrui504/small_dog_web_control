@@ -1,0 +1,62 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # public/models/ is not gitignored, so normally the 41 MB model ships with the
+      # repo. If it is ever skipped or moved to a release asset, fetch it here so the
+      # built site still has offline voice instead of silently deploying a broken one.
+      - name: Ensure offline speech model is present
+        run: |
+          if [ ! -f public/models/vosk-model-small-en-us-0.15.tar.gz ]; then
+            npm run download-model
+          else
+            echo "Model already in repo, skipping download"
+          fi
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify build output
+        run: |
+          test -f dist/index.html
+          ls -la dist dist/models
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
