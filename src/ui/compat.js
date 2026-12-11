@@ -1,4 +1,5 @@
 import { BleManager } from '../ble/ble-manager.js';
+import { voiceCapabilities } from '../voice/voice-engine.js';
 
 /** Show a friendly banner when Web Bluetooth / HTTPS / mic is unavailable. */
 export function checkCompatibility() {
@@ -25,7 +26,18 @@ export function checkCompatibility() {
     }
   }
 
-  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+  // Voice-only checks. None of them may disable Bluetooth or the buttons.
+  const caps = voiceCapabilities();
+  if (!caps.wasm) {
+    messages.push(
+      '🧠 This browser has no <b>WebAssembly</b> support, so the offline speech engine cannot run. Voice control is disabled — button control still works.'
+    );
+  } else if (!caps.audioContext) {
+    messages.push(
+      '🔇 This browser has no <b>Web Audio</b> support, so the microphone cannot be read. Voice control is disabled — button control still works.'
+    );
+  }
+  if (!caps.mic) {
     messages.push(
       '🎤 Microphone access is not available in this browser, so offline voice control is disabled. Button control still works. Some iOS BLE browsers restrict microphone access.'
     );

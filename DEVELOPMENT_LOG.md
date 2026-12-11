@@ -94,3 +94,92 @@ Reference folder: `D:\small_dog_bluetooth`.
 - Dance/Pee HEX pending vendor values.
 - Web Bluetooth device chooser cannot be replaced by a custom in-page scan list
   (browser security model).
+
+## 2026-12-10 — Offline voice loading: 4-stage progress + iOS/cross-browser hardening
+
+Scope was limited to `src/voice/voice-engine.js`, `src/ui/voice-panel.js`,
+`src/ui/compat.js`, `src/styles.css` (+ a new test script). No BLE, controls,
+command-table, settings or log-panel code was touched, and the wake-word →
+command-window interaction is unchanged.
+
+### State flow
+`idle → requesting-mic → downloading (real %) → initializing (indeterminate) → ready → wake ⇄ command`
+with `error { kind, retryable, stage }` reachable from any stage.
+
+### A. Real download progress
+- Vosk's model worker only reports `load`/`error` — no byte counts — so the model is now
+  fetched on the main thread with `fetch()` + `response.body.getReader()`, using
+  `Content-Length` for the percentage: `Downloading offline voice model... 45% (18.5 / 41.2 MB · 5.9 MB/s)`.
+- Progress is throttled to ~120 ms and never moves backwards; stage 3
+  (`Initializing offline speech engine (extracting model)...`) uses an indeterminate sliding bar.
+- Stage 4 prefixes the existing prompt once per page load:
+  `Offline voice model ready — Say "puppy puppy" to wake up`.
+- No `Content-Length` / no stream support → indeterminate bar plus MB-so-far text.
+
+### A5. Re-entry guard and readable errors
+- `starting` flag + `toggle()` no-op: repeated mic taps produce exactly one `getUserMedia`,
+  one download, one `AudioContext`, one worker. The mic button is `disabled` while loading.
+- A Cancel button (download stage only) aborts via `AbortController` and returns to idle
+  without showing an error.
+- Stall watchdog: aborts after 30 s with no bytes, or 240 s total.
+- Failures are classified into `permission / no-device / network / timeout / memory /
+  unsupported / unknown`, each with a user-actionable sentence; a Retry button appears
+  whenever `retryable !== false`, and `modelPromise` is reset so the retry is clean.
+
+### B1. iOS audio
+- The `AudioContext` is now constructed **and** `resume()`d inside the triggering user
+  gesture, before `getUserMedia` and before the multi-second model download. Previously it
+  was created after the download, which leaves it permanently `suspended` in WKWebView/Bluefy.
+- It is resumed again after the download (mobile browsers auto-suspend during long awaits).
+- Mono constraint kept; sample rate is deliberately **not** requested (iOS pins 44.1/48 kHz) —
+  the real `audioContext.sampleRate` is passed to `KaldiRecognizer`, which resamples internally.
+- `webkitAudioContext` fallback; `processor.connect(destination)` kept (WebKit needs it).
+
+### B2. One download, lower memory peak
+- The streamed chunks go straight into `new Blob(chunks)` → `URL.createObjectURL()` →
+  `createModel(blobUrl, -1)`, so the 41 MB is fetched once. The chunk array is dropped and the
+  blob URL is revoked as soon as the model reports ready.
+- If a WebView refuses a `blob:` URL inside the worker, it falls back to
+  `createModel(MODEL_URL)` (HTTP cache hit, no second cold download).
+- `mod.createModel || mod.default?.createModel` compatibility kept for dev + prod builds.
+- `import.meta.env ? … : './'` guard so the module also loads in plain Node for tests.
+
+### B3. Degradation is voice-only
+`compat.js` now also checks WebAssembly and Web Audio and says "Button control still works".
+Every voice failure path only emits events; nothing in the voice code can disable BLE, the
+D-pad or the action buttons.
+
+### Tests
+- New `scripts/test-voice-loading.mjs` — 48 assertions, ALL PASS.
+  Run: `node --experimental-test-module-mocks scripts/test-voice-loading.mjs`
+  (stubs `window`/`navigator`/`fetch`/`AudioContext` and mocks `vosk-browser`; a 4 MB
+  stand-in model keeps it fast). Covers stage order, monotonic progress, single
+  download/blob-URL/revoke, gesture ordering, double-tap guard, cancel, network/HTTP/empty/
+  permission/no-WASM errors, retry-after-error, skipWakeWord, and the preserved
+  wake → command dispatch.
+- `npm run test:ble` — still 57 assertions, ALL PASS (untouched).
+- `npm run build` — clean; model URL still inlined as `./models/...` for GitHub Pages.
+
+### Not testable here
+Real microphone recognition, real 41 MB download timing, and actual iOS Bluefy behaviour
+(no iOS device in this environment). The gesture-ordering and blob-URL fallback are the two
+things to watch on a real iPhone.
+
+### Rollback
+All of this round's changes are uncommitted on top of commit `dff420f` ("init: robot dog web
+controller"), which contains the working BLE + Pages state. To revert everything from this
+round in one step:
+
+```bash
+git restore src/voice/voice-engine.js src/ui/voice-panel.js src/ui/compat.js src/styles.css
+rm scripts/test-voice-loading.mjs
+```
+
+To revert only one file, name just that file. To roll the whole project back to the last
+known-good commit: `git reset --hard dff420f` (destroys uncommitted work — check
+`git status` first).
+
+### Local vs public
+Edits are visible only at `http://localhost:5180/` until they are committed **and** pushed.
+The GitHub Actions workflow (`.github/workflows/deploy.yml`) runs on `push` to `main`, so
+`https://sunxinrui504.github.io/small_dog_web_control/` only changes after a push.
